@@ -125,6 +125,22 @@ describe("demo season end-to-end", () => {
     await setSlot(db, { userId: bob.id, seasonId, slot: "WR1", playerId: later.player_id });
   });
 
+  it("other users see only locked picks in the current round; the owner sees all", async () => {
+    const c = await ctx();
+    const entry = (await db.one<{ id: number }>(`SELECT id FROM entries WHERE user_id = $1`, [alice.id]))!;
+    const pool = await playerPool(db, c, 1, c.season.scoring_config_id);
+    const pub = await lineupView(db, c, entry.id, 1, c.season.scoring_config_id, pool, false);
+    const own = await lineupView(db, c, entry.id, 1, c.season.scoring_config_id, pool, true);
+    expect(pub.editable).toBe(false);
+    for (const s of pub.slots) {
+      if (s.hidden) expect(s.player).toBeNull();
+      else if (s.player) expect(s.locked).toBe(true);
+    }
+    expect(pub.slots.find((s) => s.slot === "QB")!.player?.id).toBe(byeQb); // bye player locked at first kickoff
+    expect(pub.slots.some((s) => s.hidden)).toBe(true);
+    expect(own.slots.every((s) => !s.hidden)).toBe(true);
+  });
+
   it("bye players lock at the first Wild Card kickoff and score 0 in round 1", async () => {
     const sel = (await selections(alice.id, 1)).find((s) => s.slot === "QB")!;
     expect(sel.locked_at).not.toBeNull();

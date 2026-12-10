@@ -254,9 +254,16 @@ config; the global leaderboard always uses the season's default config.
 7. One entry per user per season; an entry can join many leagues.
 8. League scoring config can be changed by the commissioner only before the
    first Wild Card kickoff; afterwards only an admin can change it (logged).
-9. Historical replay seasons infer a player's position from current ESPN
-   rosters; players no longer on the roster get a position inferred from their
-   stat lines.
+9. A real season created for a past year (e.g. 2025) imports that year's
+   completed playoff games and box scores. Because the real clock is past
+   every kickoff, all rounds are locked, so such a season is browse-only (there
+   is no "replay" clock for real data; use the demo season for simulation).
+   Players are matched against current ESPN rosters; box-score players who are
+   no longer rostered are added with a position inferred from their stats.
+   This path is exercised by the parser tests on real 2025 fixtures, not by a
+   live end-to-end import.
+10. Regular-season PPR/G is shown for individual players only; team DEF
+    units show 0 because regular-season defensive scoring is not imported.
 
 ## 6. Development checklist
 

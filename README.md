@@ -1,0 +1,206 @@
+# Playoff Challenge
+
+A full-stack fantasy football playoff game. Before each playoff round you pick
+8 players (QB, 2 RB, 2 WR, TE, K, DEF). If you keep a player in your lineup
+for consecutive rounds, their points are multiplied by 1x, 2x, 3x and then 4x.
+Players lock one by one at their game's kickoff. Everything is decided and
+enforced on the server.
+
+> Independent fan-made project. Not affiliated with, endorsed by, or
+> sponsored by the NFL or any team. Team names, logos and photos come from the
+> data provider for real seasons only. The demo season uses invented teams.
+
+- **Stack:** Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4, PostgreSQL (Supabase or any Postgres 14+), Vercel
+- **Data:** ESPN's public JSON API (no key). There is a pluggable provider layer, a CSV/manual fallback and a fully simulated demo provider.
+- **Design notes, rules, provider evaluation, assumptions, checklist:** [`docs/DESIGN.md`](docs/DESIGN.md)
+
+---
+
+## 1. Quick start (local)
+
+Requirements: Node 20.9+ and PostgreSQL 14+ (local, Docker or Supabase).
+
+```bash
+npm install
+```
+
+```bash
+cp .env.example .env.local      # then edit DATABASE_URL
+```
+
+```bash
+npm run db:migrate              # creates all tables
+```
+
+```bash
+npm run db:seed-demo            # optional: fictional demo playoffs + bots + "Demo League"
+```
+
+```bash
+npm run dev                     # http://localhost:3000
+```
+
+The **first account you create becomes the administrator**. To promote
+someone else later:
+
+```bash
+npm run admin:promote -- someone@example.com
+```
+
+Postgres in Docker, if you need one:
+
+```bash
+docker run -d --name pc-db -e POSTGRES_USER=pc -e POSTGRES_PASSWORD=pc -e POSTGRES_DB=playoff -p 5432:5432 postgres:16
+```
+
+### Try the demo
+
+1. Run `npm run db:seed-demo`, or use **Admin → Demo season → Create / reset demo season**.
+2. Sign up, open **My Lineup** and create your entry. Fill the 8 slots.
+3. In **Admin → Seasons & sync**, use the simulated-clock buttons (+15 min,
+   +1 hour, To next kickoff, To end of round) to play the postseason
+   forward. You will see players lock, live scores, eliminations, carryover
+   with 2x/3x/4x multipliers, and the leaderboard and bracket updating.
+4. To join the demo league, use invite code `DEMO2027` (**Leagues → Join**).
+
+Demo data lives in its own season (`is_demo = true`) with fictional teams and
+bot accounts on a reserved `.invalid` domain. It never mixes with real
+seasons, and bots never touch human lineups.
+
+## 2. Database
+
+The schema is in `db/migrations/*.sql`. `npm run db:migrate` applies pending
+files in order and records them in `schema_migrations`. It is safe to run
+on every deploy.
+
+**Supabase:** create a project, then copy *Project Settings → Database →
+Connection string*. On Vercel, use the **transaction pooler** URI (port 6543).
+SSL is enabled automatically for Supabase hosts. Run migrations from your
+machine with that URL:
+
+```bash
+DATABASE_URL="postgres://…supabase.com:6543/postgres" npm run db:migrate
+```
+
+Supabase is used only as Postgres. Authentication is built into the app
+(scrypt password hashes, httpOnly session cookies). See DESIGN.md §2 for why.
+
+## 3. Environment variables
+
+All of these are documented in [`.env.example`](.env.example). None of them
+is exposed to the browser (there are no `NEXT_PUBLIC_` variables).
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `DATABASE_URL` | yes | Postgres connection string |
+| `APP_URL` | yes (prod) | Public URL used in invite and reset links |
+| `CRON_SECRET` | yes (prod) | Protects `/api/cron/sync` (Bearer token) |
+| `SYNC_STALE_SECONDS` | no (60) | During live games, a page view refreshes data older than this |
+| `ROSTER_SYNC_HOURS` | no (6) | Roster and injury refresh interval |
+| `STAT_CORRECTION_DAYS` | no (4) | Re-sync window for final games (official stat corrections) |
+| `DISABLE_VIEW_SYNC` | no | `1` turns off page-view-triggered syncs |
+| `ESPN_BASE_URL` | no | Override the ESPN host (proxy or mirror) |
+| `PROVIDER_MIN_INTERVAL_MS`, `PROVIDER_CACHE_TTL_MS` | no | Provider rate limit and response cache |
+| `RESEND_API_KEY`, `EMAIL_FROM` | no | Send password-reset email through Resend. If unset, reset links are written to the server log, and admins can also generate one under Admin → Users. |
+| `DEMO_BOTS` | no (8) | Bot entries created with a demo season |
+
+## 4. Tests
+
+```bash
+npm test          # vitest: unit + DB integration (in-process PGlite, no server needed)
+```
+
+```bash
+npm run lint      # TypeScript type-check
+```
+
+Coverage includes the PPR scoring table and points-allowed tiers, the
+multiplier rules (including the required case: 8 rec / 100 yd / 1 TD = 24 →
+48 → 72 → 96, plus negatives, the cap, missed rounds, replacements, slot
+moves and temporary edits), byes, eliminations, kickoff locks, postponed
+games, reseeding, ties in ranking, ESPN box-score parsing against real 2025
+playoff fixtures, and a full simulated season end to end. That end-to-end test
+covers locking, hidden picks, carryover, stat corrections, the DB
+locked-selection guard, and leagues (including the lock on scoring changes after kickoff).
+
+## 5. NFL data provider
+
+`src/lib/providers/` defines a `NflDataProvider` interface with three
+implementations:
+
+- **`espn`** (default, automatic): playoff seeds from standings, the
+  postseason schedule and status, rosters and injuries, box scores, scoring
+  plays (FG distance, 2-pt conversions, D/ST TDs, safeties, blocked kicks) and
+  regular-season totals. The API is unofficial and undocumented, and it can
+  change without notice. All calls are server-side, with a timeout, retries
+  with backoff, a minimum interval between calls and a short response cache.
+  If a sync fails, the last good data stays in place. The UI shows "last data
+  update" and the admin page shows errors.
+- **`manual`**: no automatic calls. Load teams, players, games and stats
+  through **Admin → Stats & CSV** (CSV formats are listed on that page). Use
+  this as a fallback, or switch a season to it if ESPN breaks mid-playoffs.
+  Manually edited rows are flagged and never overwritten by later syncs.
+- **`demo`**: replays a generated fictional postseason against a simulated
+  clock.
+
+To add a licensed feed (SportsDataIO, Sportradar…), implement the interface
+in a new file, register it in `providerFor()` (`src/lib/sync/sync.ts`) and
+add its key as a server-only env var. DESIGN.md §2 compares the options.
+
+**Refresh cadence.** A scheduled call to `/api/cron/sync` and page views
+during live game windows (at most every `SYNC_STALE_SECONDS`) both trigger a
+sync. A database row lock prevents overlapping runs. Open lineup pages
+auto-refresh every 45 s during live games.
+
+## 6. Deploy (Vercel + Supabase)
+
+1. Push this repo to GitHub and import it in Vercel. Framework: Next.js; there are no special build settings.
+2. Set `DATABASE_URL` (pooler URI), `APP_URL` and `CRON_SECRET`, plus email vars if wanted.
+3. Run `npm run db:migrate` against the production DB, either once from your machine or as a step in your CI.
+4. Deploy, sign up (first user = admin), then create the season in **Admin**.
+5. **Scheduling.** `vercel.json` registers a daily cron (`/api/cron/sync`,
+   10:00 UTC), the most frequency Vercel's Hobby plan allows. For live game
+   days:
+   - On **Vercel Pro**, change the schedule to `* * * * *` (every minute)
+     during the playoffs; or
+   - Use any external scheduler (cron-job.org, GitHub Actions, UptimeRobot)
+     to call the endpoint every 1–5 minutes:
+
+     ```bash
+     curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://your-app.vercel.app/api/cron/sync
+     ```
+
+   Page-view syncs also keep live data fresh while people are on the site.
+
+## 7. Running a new season
+
+1. In early January, once playoff seeds are final, open **Admin → Seasons &
+   sync → Create a real season**. Enter the NFL season year (2026 = the
+   2026–27 playoffs), choose ESPN, then **Create**.
+2. Click **Full sync**. This imports the 14 teams and seeds, the Wild Card
+   schedule, rosters and regular-season totals. Check the teams and the
+   bye teams.
+3. Under **Round names, dates & bye-lock time**, confirm the dates and the
+   bye lock (it defaults to the first Wild Card kickoff).
+4. Make the season **active** (only one real season can be active). Users
+   can then create entries.
+5. After each round, later-round games appear automatically as ESPN
+   publishes them. Use **Recalculate** after any manual data change. All
+   admin edits to locked or final data require a reason and are recorded in
+   the **Audit log**.
+
+## 8. Project layout
+
+```
+db/migrations/        SQL schema (tables, indexes, locked-selection trigger)
+docs/DESIGN.md        decisions, rules, provider evaluation, assumptions, checklist
+scripts/              migrate, seed demo, promote admin
+src/lib/scoring/      pure scoring + multiplier + ranking engine
+src/lib/game/         pure game state: byes, eliminations, locks, bracket reseeding
+src/lib/services/     DB-backed services (lineups, scores, leaderboards, leagues, admin)
+src/lib/providers/    ESPN, demo, provider interface, resilient HTTP client
+src/lib/sync/         sync job and page-view refresh
+src/lib/auth/         passwords, sessions, resets
+src/app/              pages, server actions, API routes
+tests/                vitest suites + real ESPN fixtures
+```

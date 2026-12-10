@@ -10,6 +10,8 @@ export interface Db {
 // numeric → JS number (points are numeric(9,2)); int8 → number (counts).
 types.setTypeParser(1700, (v) => (v === null ? null : parseFloat(v)));
 types.setTypeParser(20, (v) => (v === null ? null : parseInt(v, 10)));
+// DATE stays a plain 'YYYY-MM-DD' string (no timezone shifting).
+types.setTypeParser(1082, (v) => v);
 
 function wrapClient(client: PoolClient): Db {
   const db: Db = {
@@ -17,7 +19,7 @@ function wrapClient(client: PoolClient): Db {
       return (await client.query(sql, params as unknown[])).rows;
     },
     async one(sql, params) {
-      return (await db.query(sql, params))[0] ?? null;
+      return ((await db.query(sql, params))[0] ?? null) as never;
     },
     async tx(fn) {
       return fn(db); // already inside a transaction
@@ -32,7 +34,7 @@ export function pgDb(pool: Pool): Db {
       return (await pool.query(sql, params as unknown[])).rows;
     },
     async one(sql, params) {
-      return (await db.query(sql, params))[0] ?? null;
+      return ((await db.query(sql, params))[0] ?? null) as never;
     },
     async tx(fn) {
       const client = await pool.connect();

@@ -57,7 +57,7 @@ export class DemoProvider implements NflDataProvider {
     if (!g || !this.roundVisible(g.roundNumber)) throw new Error(`Unknown demo game ${gameExternalId}`);
     const f = this.fraction(g);
     const scale = (s: StoredStatLine): StoredStatLine =>
-      Object.fromEntries(Object.entries(s).map(([k, v]) => [k, Math.floor((v as number) * f)])) as StoredStatLine;
+      Object.fromEntries(Object.entries(s).map(([k, v]) => [k, Math.floor((v as number) * f)])) as unknown as StoredStatLine;
     const game = this.toGame(g);
     return {
       game,
