@@ -156,7 +156,7 @@ auto-refresh every 45 s during live games.
 
 1. Push this repo to GitHub and import it in Vercel. Framework: Next.js; there are no special build settings.
 2. Set `DATABASE_URL` (pooler URI), `APP_URL` and `CRON_SECRET`, plus email vars if wanted.
-3. Run `npm run db:migrate` against the production DB, either once from your machine or as a step in your CI.
+3. Migrations run automatically on Vercel (`vercel-build` script). Elsewhere, run `npm run db:migrate` against the production DB.
 4. Deploy, sign up (first user = admin), then create the season in **Admin**.
 5. **Scheduling.** `vercel.json` registers a daily cron (`/api/cron/sync`,
    10:00 UTC), the most frequency Vercel's Hobby plan allows. For live game
@@ -171,6 +171,33 @@ auto-refresh every 45 s during live games.
      ```
 
    Page-view syncs also keep live data fresh while people are on the site.
+
+### Free online demo (Vercel Hobby + Neon free tier)
+
+Both free plans need no credit card. This takes about 10 minutes and needs nothing installed on your computer.
+
+1. Sign in at vercel.com with GitHub (Hobby plan). **Add New → Project**,
+   import this repository and click **Deploy**. The first build **fails**
+   with "DATABASE_URL is not set". That is expected, because there is no
+   database yet.
+2. In the project, go to **Storage → Create Database → Neon** and choose the
+   **Free** plan. Pick the region closest to your Vercel functions (by
+   default *US East / Washington, D.C.*, so choose Neon's US East). Connect
+   it to the project for all environments. This sets `DATABASE_URL`
+   automatically.
+3. **Settings → Environment Variables**: optionally add `CRON_SECRET` (any
+   long random string). `APP_URL` falls back to the production URL Vercel
+   provides.
+4. **Deployments → ⋯ → Redeploy**. The build (`npm run vercel-build`) runs the
+   database migrations first, then builds the app.
+5. Open the site and **sign up straight away**, because the first account
+   becomes the admin. Go to **Admin → Create / reset demo season**, then play:
+   create your entry on My Lineup, join league `DEMO2027`, and use the
+   simulated-clock buttons on the Admin page.
+
+Supabase's free tier works too: use its **Session pooler** connection
+string as `DATABASE_URL`. Note that free Supabase projects pause after a
+week of inactivity.
 
 ## 7. Running a new season
 

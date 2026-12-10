@@ -4,6 +4,9 @@ import { createSeasonAction, demoClockAction, demoSeasonAction, recalcAction, se
 import { getDb } from "@/lib/db";
 import { listSeasons, loadSeasonContext } from "@/lib/services/season";
 
+// Creating the demo season and full syncs can take several seconds against a hosted database.
+export const maxDuration = 60;
+
 export default async function AdminHome() {
   const db = getDb();
   const seasons = await listSeasons(db);

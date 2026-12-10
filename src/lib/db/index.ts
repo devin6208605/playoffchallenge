@@ -61,12 +61,34 @@ export function setDb(db: Db) {
   g.__pcDb = db;
 }
 
+/**
+ * Hosted Postgres (Supabase, Neon, …) needs TLS. node-postgres lets `sslmode` in the URL
+ * override the `ssl` option (and treats `require` as full certificate verification, which
+ * fails against Supabase's own CA), so TLS options are set here and `sslmode` is removed.
+ * `DATABASE_SSL=verify` turns on certificate verification; `DATABASE_SSL=off` disables TLS.
+ */
+export function connectionOptions(url: string): { connectionString: string; ssl: false | { rejectUnauthorized: boolean } } {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return { connectionString: url, ssl: false };
+  }
+  const mode = (parsed.searchParams.get("sslmode") ?? "").toLowerCase();
+  const local = ["localhost", "127.0.0.1", "::1", "[::1]"].includes(parsed.hostname);
+  const setting = (process.env.DATABASE_SSL ?? "").toLowerCase();
+  const wantSsl = setting === "off" ? false : setting === "verify" || setting === "on" ? true : mode ? mode !== "disable" : !local;
+  parsed.searchParams.delete("sslmode");
+  parsed.searchParams.delete("channel_binding");
+  return { connectionString: parsed.toString(), ssl: wantSsl ? { rejectUnauthorized: setting === "verify" } : false };
+}
+
 export function getDb(): Db {
   if (g.__pcDb) return g.__pcDb;
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("DATABASE_URL is not set. See .env.example.");
-  const ssl = /sslmode=require|supabase\.co|pooler\.supabase\.com/.test(url) ? { rejectUnauthorized: false } : undefined;
-  g.__pcPool = new Pool({ connectionString: url, max: Number(process.env.DATABASE_POOL_MAX ?? 5), ssl });
+  const { connectionString, ssl } = connectionOptions(url);
+  g.__pcPool = new Pool({ connectionString, max: Number(process.env.DATABASE_POOL_MAX ?? 5), ssl });
   g.__pcDb = pgDb(g.__pcPool);
   return g.__pcDb;
 }

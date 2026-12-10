@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "vercel-build": "tsx scripts/migrate.mts && next build",
     "start": "next start",
     "lint": "tsc --noEmit",
     "test": "vitest run",
