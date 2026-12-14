@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseEspnSummary } from "@/lib/providers/espn";
+import { espnKickoff, parseEspnSummary } from "@/lib/providers/espn";
 import { DEFAULT_PPR } from "@/lib/scoring/config";
 import { scoreDefense, scorePlayer } from "@/lib/scoring/score";
 
@@ -57,5 +57,15 @@ describe("ESPN summary parser (real 2025 postseason box scores)", () => {
     expect(r.players.every((p) => p.stats.twoPtPass + p.stats.twoPtRec + p.stats.twoPtRush === 0)).toBe(true);
     const defTds = r.defenses.map((d) => d.stats.defTd).reduce((a, b) => a + b, 0);
     expect(defTds).toBe(1);
+  });
+});
+
+describe("ESPN placeholder kickoff times", () => {
+  it("treats a scheduled game whose time is not set yet (timeValid false) as TBD", () => {
+    expect(espnKickoff("2027-01-16T05:00Z", { timeValid: false }, "scheduled")).toBeNull();
+    expect(espnKickoff("2027-01-16T21:30Z", { timeValid: true }, "scheduled")).toBe("2027-01-16T21:30:00.000Z");
+    expect(espnKickoff("2027-01-16T21:30Z", {}, "scheduled")).toBe("2027-01-16T21:30:00.000Z");
+    // once a game is under way the recorded time is kept regardless of the flag
+    expect(espnKickoff("2027-01-16T21:30Z", { timeValid: false }, "in_progress")).toBe("2027-01-16T21:30:00.000Z");
   });
 });

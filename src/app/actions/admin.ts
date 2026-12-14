@@ -74,7 +74,20 @@ export async function syncAction(_: FormState, fd: FormData): Promise<FormState>
   const admin = await requireAdmin();
   const id = Number(fd.get("seasonId"));
   const r = await syncSeason(getDb(), id, { trigger: `admin:${admin.email}`, full: fd.get("full") === "1" });
-  return r.status === "error" ? { error: `Sync failed: ${r.message}` } : done(`Sync ${r.status}: ${JSON.stringify(r.details).slice(0, 300)}`);
+  if (r.status === "error") return { error: `Sync failed: ${r.message}` };
+  if (r.status === "skipped") return done(`Sync skipped: ${r.message}`);
+  const d = r.details as Record<string, unknown>;
+  const parts = [
+    d.teams != null && `${d.teams} teams`,
+    d.players != null && `${d.players} players`,
+    `${d.games ?? 0} games`,
+    `${d.statsGames ?? 0} box scores`,
+    d.regularSeasonWeeksDone && `regular-season weeks loaded ${d.regularSeasonWeeksDone}`,
+    Array.isArray(d.warnings) && d.warnings.length && `${d.warnings.length} warning(s), e.g. "${d.warnings[0]}"`,
+  ].filter(Boolean);
+  const more = typeof d.regularSeasonWeeksDone === "string" && !/^(\d+)\/\1$/.test(d.regularSeasonWeeksDone) && fd.get("full") === "1"
+    ? " Click Full sync again to load more completed weeks (weeks not yet played load after they finish)." : "";
+  return done(`Sync complete: ${parts.join(" · ")}.${more}`);
 }
 
 export async function recalcAction(_: FormState, fd: FormData): Promise<FormState> {

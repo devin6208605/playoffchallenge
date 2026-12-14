@@ -199,22 +199,27 @@ Supabase's free tier works too: use its **Session pooler** connection
 string as `DATABASE_URL`. Note that free Supabase projects pause after a
 week of inactivity.
 
-## 7. Running a new season
+## 7. Running a new season (real NFL data)
 
-1. In early January, once playoff seeds are final, open **Admin → Seasons &
-   sync → Create a real season**. Enter the NFL season year (2026 = the
-   2026–27 playoffs), choose ESPN, then **Create**.
-2. Click **Full sync**. This imports the 14 teams and seeds, the Wild Card
-   schedule, rosters and regular-season totals. Check the teams and the
-   bye teams.
-3. Under **Round names, dates & bye-lock time**, confirm the dates and the
-   bye lock (it defaults to the first Wild Card kickoff).
-4. Make the season **active** (only one real season can be active). Users
-   can then create entries.
-5. After each round, later-round games appear automatically as ESPN
-   publishes them. Use **Recalculate** after any manual data change. All
-   admin edits to locked or final data require a reason and are recorded in
-   the **Audit log**.
+For the 2026–27 playoffs, ESPN currently lists Wild Card weekend as **Jan 16–18, 2027**, after Week 18 on
+Jan 9–10. You can create the season early. Until ESPN fills in the matchups, its placeholder games ("TBD at
+TBD") are skipped, and games whose kickoff time is still TBD don't lock anyone.
+
+1. **Admin → Seasons & sync → Create a real season.** Enter year `2026` and provider ESPN, then click **Create**.
+2. Click **Full sync**. This imports the 14 teams and seeds, the real rosters (QB/RB/WR/TE/K plus team DEF) and
+   regular-season stats for the player list. It loads as many finished weeks as fit in about 35 s. Click
+   **Full sync** again until it shows `regular-season weeks loaded 18/18` (weeks still being played load after
+   they finish).
+3. **Seeds can change until Week 18 ends.** After the final regular-season game, click **Full sync** once
+   more. Wait until then before inviting players.
+4. Check **Round names, dates & bye-lock time**. The bye lock defaults to the first Wild Card kickoff.
+5. Click **Activate** on the real season. Only one real season can be active, and it becomes the default for
+   everyone. The demo season stays separate; you can deactivate it so nobody lands in it by mistake.
+6. During the playoffs, scores refresh when people view the site during live games. For guaranteed live
+   updates, set up a free external scheduler (§6, step 5) to call `/api/cron/sync` every 1–5 minutes on game
+   days. Later rounds fill in automatically as ESPN publishes them.
+7. If ESPN data is ever wrong or missing, fix it in **Admin → Stats & CSV**. Edited rows are never overwritten
+   by later syncs, and every change to locked or final data is logged in the **Audit log**.
 
 ## 8. Project layout
 

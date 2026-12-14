@@ -274,9 +274,20 @@ export async function syncSeason(db: Db, seasonId: number, opts: { trigger?: str
     if (changed.length) await recomputeScores(db, seasonId, changed);
     details.statsGames = changed.length;
 
-    // Regular-season PPR totals (ESPN only; one week per run, only when nothing is live)
+    // Regular-season PPR totals (ESPN only, only when nothing is live). A normal run imports one week; a full
+    // sync keeps importing weeks for up to REG_SEASON_BUDGET_MS so a few clicks of "Full sync" load the season.
     if (provider.getRegularSeasonGames && !statsDue.some((g) => g.status === "in_progress")) {
-      details.regularSeasonWeek = await importRegularSeasonWeek(db, season, provider);
+      const budget = opts.full ? Number(process.env.REG_SEASON_BUDGET_MS ?? 35_000) : 0;
+      const started = Date.now();
+      const imported: number[] = [];
+      do {
+        const week = await importRegularSeasonWeek(db, season, provider);
+        if (week == null) break;
+        imported.push(week);
+      } while (Date.now() - started < budget);
+      details.regularSeasonWeek = imported.length ? imported[imported.length - 1] : null;
+      const doneWeeks = (await getState<number[]>(db, seasonId, "reg_weeks_done")) ?? [];
+      details.regularSeasonWeeksDone = `${doneWeeks.length}/${provider.regularSeasonWeeks ?? 18}`;
     }
 
     const ctx = await loadSeasonContext(db, seasonId);

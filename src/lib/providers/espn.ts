@@ -77,7 +77,7 @@ export function parseEspnSummary(doc: J): ProviderGameStats {
     homeTeamExternalId: String(home?.team?.id ?? home?.id),
     awayTeamExternalId: String(away?.team?.id ?? away?.id),
     neutral: !!comp.neutralSite,
-    kickoffAt: comp.date ? new Date(comp.date).toISOString() : null,
+    kickoffAt: espnKickoff(comp.date, comp, status),
     status,
     homeScore: home?.score != null && status !== "scheduled" ? int(home.score) : null,
     awayScore: away?.score != null && status !== "scheduled" ? int(away.score) : null,
@@ -261,6 +261,17 @@ export function parseEspnSummary(doc: J): ProviderGameStats {
   return { game, players: [...players.values()], defenses, warnings };
 }
 
+/**
+ * Kickoff time, or null while ESPN has only a placeholder. Before the NFL sets the time, ESPN lists the game at
+ * midnight Eastern with `timeValid: false`. Using that would lock players hours early, so a scheduled game with
+ * no valid time has no kickoff (it shows "TBD" and does not lock) until a later sync brings the real time.
+ */
+export function espnKickoff(date: string | undefined | null, comp: { timeValid?: boolean } | undefined, status: string): string | null {
+  if (!date) return null;
+  if (comp?.timeValid === false && status === "scheduled") return null;
+  return new Date(date).toISOString();
+}
+
 export class EspnProvider implements NflDataProvider {
   readonly name = "espn";
   readonly regularSeasonWeeks = 18;
@@ -301,7 +312,7 @@ export class EspnProvider implements NflDataProvider {
         out.push({
           externalId: String(e.id), roundNumber: round,
           homeTeamExternalId: String(home.team.id), awayTeamExternalId: String(away.team.id),
-          neutral: !!c.neutralSite, kickoffAt: e.date ? new Date(e.date).toISOString() : null, status,
+          neutral: !!c.neutralSite, kickoffAt: espnKickoff(e.date ?? c.date, c, status), status,
           homeScore: status === "scheduled" ? null : int(home.score), awayScore: status === "scheduled" ? null : int(away.score),
           period: c.status?.period ?? null, clock: c.status?.displayClock ?? null, statusDetail: c.status?.type?.shortDetail ?? null,
         });
