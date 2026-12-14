@@ -78,6 +78,35 @@ export async function upsertTeams(db: Db, seasonId: number, teams: ProviderTeam[
   }
 }
 
+/**
+ * Before the playoffs, seeds move around until Week 18 ends. Remove teams that are no longer in the provider's
+ * playoff field, with their players and any unlocked picks of them. Only teams with no playoff games are touched,
+ * and only when the provider returns a complete 14-team field, so a partial response never removes anything.
+ */
+export async function pruneTeams(db: Db, seasonId: number, keepExternalIds: string[]): Promise<string[]> {
+  if (new Set(keepExternalIds).size !== 14) return [];
+  return db.tx(async (tx) => {
+    const gone = await tx.query<{ id: number; abbr: string }>(
+      `SELECT t.id, t.abbr FROM teams t
+       WHERE t.season_id = $1 AND NOT (t.external_id = ANY($2::text[]))
+         AND NOT EXISTS (SELECT 1 FROM games g WHERE g.season_id = $1 AND (g.home_team_id = t.id OR g.away_team_id = t.id))`,
+      [seasonId, keepExternalIds],
+    );
+    if (!gone.length) return [];
+    const ids = gone.map((t) => t.id);
+    const players = `SELECT player_id FROM season_players WHERE season_id = $1 AND team_id = ANY($2::int[])`;
+    const locked = await tx.one<{ n: number }>(
+      `SELECT count(*)::int AS n FROM lineup_selections WHERE season_id = $1 AND locked_at IS NOT NULL AND player_id IN (${players})`,
+      [seasonId, ids],
+    );
+    if (locked!.n > 0) return [];
+    await tx.query(`DELETE FROM lineup_selections WHERE season_id = $1 AND locked_at IS NULL AND player_id IN (${players})`, [seasonId, ids]);
+    await tx.query(`DELETE FROM regular_season_stats WHERE season_id = $1 AND player_id IN (${players})`, [seasonId, ids]);
+    await tx.query(`DELETE FROM teams WHERE season_id = $1 AND id = ANY($2::int[])`, [seasonId, ids]); // season_players cascade
+    return gone.map((t) => t.abbr);
+  });
+}
+
 export async function upsertRoster(db: Db, seasonId: number, players: ProviderPlayer[]) {
   for (const p of players) {
     const row = await db.one<{ id: number }>(
@@ -202,7 +231,21 @@ export async function syncSeason(db: Db, seasonId: number, opts: { trigger?: str
 
     if (rosterDue) {
       const teams = await provider.getPlayoffTeams();
+      const known = new Set((await db.query<{ external_id: string }>(`SELECT external_id FROM teams WHERE season_id = $1`, [seasonId])).map((t) => t.external_id));
+      const joined = known.size ? teams.filter((t) => !known.has(t.externalId)) : [];
       if (teams.length) await upsertTeams(db, seasonId, teams);
+      if (joined.length) {
+        // New teams need their regular-season stats: re-import every week (Full sync loads them in one go)
+        await setState(db, seasonId, "reg_weeks_done", []);
+        warnings.push(`New teams in the playoff field: ${joined.map((t) => t.abbr).join(", ")}; regular-season stats will be re-imported`);
+      }
+      if (season.provider !== "demo") {
+        const removed = await pruneTeams(db, seasonId, teams.map((t) => t.externalId));
+        if (removed.length) {
+          details.removedTeams = removed;
+          warnings.push(`Removed teams no longer in the playoff field: ${removed.join(", ")}`);
+        }
+      }
       details.teams = teams.length;
       let rostered = 0;
       for (const t of teams) {
