@@ -85,7 +85,8 @@ export function connectionOptions(url: string): { connectionString: string; ssl:
 
 export function getDb(): Db {
   if (g.__pcDb) return g.__pcDb;
-  const url = process.env.DATABASE_URL;
+  // Vercel storage integrations (Neon, Supabase) set POSTGRES_URL as well as / instead of DATABASE_URL.
+  const url = process.env.DATABASE_URL || process.env.POSTGRES_URL;
   if (!url) throw new Error("DATABASE_URL is not set. See .env.example.");
   const { connectionString, ssl } = connectionOptions(url);
   g.__pcPool = new Pool({ connectionString, max: Number(process.env.DATABASE_POOL_MAX ?? 5), ssl });
